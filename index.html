@@ -1,0 +1,49 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.longstoryshort.app; base-uri 'none'; form-action 'none'"><title>Зона · Персонажи LSS</title>
+<style>*{box-sizing:border-box}body{background:#101512;color:#e3e5db;font:17px/1.5 system-ui;margin:0}main{width:min(720px,92%);margin:7vh auto}header{color:#d7ba79;font:600 14px monospace;letter-spacing:2px;border-bottom:1px solid #495247;padding-bottom:18px}h1{font-size:clamp(28px,6vw,42px);margin:24px 0 0}article,section{background:#1b221e;border:1px solid #414a3e;border-radius:12px;padding:20px;margin-top:18px}p{color:#bcc8bc}button,input{font:inherit;padding:12px;border-radius:6px;border:1px solid #596257;background:#121715;color:inherit;max-width:100%}input{width:100%;margin:8px 0}button{cursor:pointer;margin:6px 6px 0 0}button:hover{border-color:#e6c782}button:disabled{opacity:.6}.gold{background:#e2c185;color:#181d17;font-weight:650}b{color:#ecc980;font:600 23px monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}summary{cursor:pointer;color:#dbc48b}h2{margin:0 0 10px}</style>
+<main><header>ЗОНА &nbsp; / &nbsp; LONG STORY SHORT</header><h1>Персонажи комнаты</h1><p>Только чтение. Данные листов доступны в этой вкладке до завершения сеанса.</p>
+<section id="login"><label>Идентификатор приложения LSS (client_id)<input id="client" autocomplete="off" maxlength="160" placeholder="Из профиля разработчика"></label><button class="gold" id="start">Подключить LSS</button></section>
+<section hidden id="room"><div>Код комнаты &nbsp; <b id="invite"></b></div><p>В листе нажми на портрет, выбери «Комната» и введи код. Затем обнови список.</p><button class="gold" id="refresh">Обновить список</button><button id="leave">Завершить сеанс</button></section><p role="status" id="status"></p><div id="list"></div></main>
+<script>
+'use strict';
+(()=>{
+const el=id=>document.getElementById(id),api='https://api.longstoryshort.app',redirect_uri=location.origin+'/',pending='zone.lss.pending';
+const query=new URLSearchParams(location.search);history.replaceState(null,'','/');
+el('client').value=localStorage.getItem('zone.client')||'';
+let access='',room='',epoch=0;
+const say=s=>el('status').textContent=s;
+const enc=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+const random=()=>enc(crypto.getRandomValues(new Uint8Array(32)));
+function clear(){access=room='';epoch++;el('invite').textContent='';el('list').replaceChildren();el('room').hidden=true;el('login').hidden=false}
+el('leave').onclick=()=>{clear();say('Сеанс завершён.')};
+el('start').onclick=async()=>{
+const client_id=el('client').value.trim();if(!/^[a-zA-Z0-9._:-]{3,160}$/.test(client_id))return say('Проверь client_id в профиле LSS.');
+const state=random(),code_verifier=random(),code_challenge=enc(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code_verifier)));
+sessionStorage.setItem(pending,JSON.stringify({state,code_verifier,client_id}));
+location.assign('https://longstoryshort.app/oauth/authorize/?'+new URLSearchParams({response_type:'code',client_id,redirect_uri,scope:'room:read',state,code_challenge,code_challenge_method:'S256',ext_room_id:'zone-table-1',room_name:'Зона · Полевой справочник'}))};
+async function request(path,options){const response=await fetch(api+path,{cache:'no-store',credentials:'omit',redirect:'error',...options});if(!response.ok)throw Error('LSS вернул HTTP '+response.status+'. '+(response.status===429?'Подожди перед повтором.':'Проверь подключение.'));return response.json()}
+const read=tail=>request('/character-api/v1/rooms/'+encodeURIComponent(room)+'/characters'+tail,{headers:{Authorization:'Bearer '+access}});
+const item=(parent,tag,text)=>{const x=document.createElement(tag);x.textContent=text;parent.append(x);return x};
+async function refresh(){const at=epoch;el('refresh').disabled=true;say('Запрашиваю состав комнаты…');
+try{const {characters}=await read('');if(at!==epoch)return;el('list').replaceChildren();say(characters.length?'Персонажей в комнате — '+characters.length:'Пока ни один лист не подключён.');
+for(const p of characters){const card=item(el('list'),'article','');item(card,'h2',p.name);const button=item(card,'button','Прочитать чарник'),panel=item(card,'div','');
+button.onclick=async()=>{button.disabled=true;panel.textContent='Запрашиваю данные…';
+try{const data=await read('/'+encodeURIComponent(p.characterId));if(at!==epoch)return;panel.replaceChildren();const s=data.snapshot;
+if(!s)return void item(panel,'p','Снимок ещё не получен. Открой лист в LSS и повтори запрос.');
+item(panel,'p',data.freshness==='current'?'Актуальные данные':'Снимок может быть устаревшим');
+if(s.hp)item(panel,'b','Хиты '+s.hp.current+' / '+s.hp.max+'  ·  временные '+(s.hp.temp??0));
+for(const r of Object.values(s.resources||{}))item(panel,'p',(r.name||r.title||'Ресурс')+' · '+r.current+(r.max==null?'':' / '+r.max));
+const d=item(panel,'details','');item(d,'summary','Все поля снимка');item(d,'pre',JSON.stringify(s,null,2))
+}catch(e){panel.textContent=e.message}finally{button.disabled=false}}}
+}catch(e){say(e.message)}finally{el('refresh').disabled=false}}
+el('refresh').onclick=refresh;
+async function finish(){if(!query.has('code')&&!query.has('error'))return;
+const p=JSON.parse(sessionStorage.getItem(pending)||'null');sessionStorage.removeItem(pending);
+if(!p||p.state!==query.get('state')||!query.get('code'))return say('Подключение отменено или истекло. Начни заново.');
+el('login').hidden=true;say('Подключаю комнату…');
+const t=await request('/oauth/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({grant_type:'authorization_code',code:query.get('code'),client_id:p.client_id,redirect_uri,code_verifier:p.code_verifier})});
+if(!t.access_token||!t.room_id||t.scope!=='room:read')throw Error('Не удалось подтвердить режим чтения.');
+localStorage.setItem('zone.client',p.client_id);access=t.access_token;room=t.room_id;el('invite').textContent=t.room_code;el('room').hidden=false;
+setTimeout(()=>{clear();say('Сеанс истёк. Подключись снова.')},1000*Math.min(900,t.expires_in||900));await refresh()}
+window.addEventListener('pagehide',clear);finish().catch(e=>{clear();say(e.message)})
+})();
+</script></html>
