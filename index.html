@@ -8,6 +8,11 @@
 (()=>{
 const el=id=>document.getElementById(id),api='https://api.longstoryshort.app',redirect_uri=location.origin+'/',pending='zone.lss.pending';
 const query=new URLSearchParams(location.search);history.replaceState(null,'','/');
+if(/^pda_[a-f0-9]{32}$/.test(query.get('state')||'')){
+ const reply=new URLSearchParams({state:query.get('state'),code:query.get('code')||''})
+ location.replace('https://zone-pda-jony-731.jonysnowball.chatgpt.site/#lss-return='+reply)
+}
+
 el('client').value=localStorage.getItem('zone.client')||'';
 let access='',room='',epoch=0;
 const say=s=>el('status').textContent=s;
